@@ -2,6 +2,12 @@
 
 All notable changes to `zid-client` will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- `Auth` and `TokenResponse` no longer show tokens or the client secret in `repr()`,
+  so they stay out of logs and error reports
+
 ## [0.1.0] - 2026-03-03
 
 ### Added

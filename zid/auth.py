@@ -28,9 +28,9 @@ __all__ = ["Auth", "TokenResponse"]
 class TokenResponse:
     """Response from OAuth token endpoint."""
 
-    access_token: str
-    authorization: str
-    refresh_token: str
+    access_token: str = field(repr=False)
+    authorization: str = field(repr=False)
+    refresh_token: str = field(repr=False)
     expires_in: int
 
     @classmethod
@@ -50,6 +50,9 @@ class Auth:
 
     Supports automatic token refresh when configured with OAuth credentials.
 
+    The tokens and the client secret are left out of ``repr()``, so they do not end
+    up in logs or error reports that print this object.
+
     Args:
         authorization: Partner authorization token (required).
         store_token: Store-level access token.
@@ -64,15 +67,15 @@ class Auth:
             Signature: (auth: Auth) -> None
     """
 
-    authorization: str
-    store_token: str | None = None
+    authorization: str = field(repr=False)
+    store_token: str | None = field(default=None, repr=False)
     store_id: int | str | None = None
     role: str = "Manager"
 
     # OAuth refresh credentials
-    refresh_token: str | None = None
+    refresh_token: str | None = field(default=None, repr=False)
     client_id: str | None = None
-    client_secret: str | None = None
+    client_secret: str | None = field(default=None, repr=False)
     redirect_uri: str | None = None
 
     # Callback for token persistence

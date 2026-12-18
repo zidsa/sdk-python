@@ -35,6 +35,10 @@ logger = logging.getLogger("zid")
 DEFAULT_BASE_URL = "https://api.zid.sa"
 DEFAULT_TIMEOUT = 30.0
 
+# Errors raised before any part of the request reached the server, so a retry
+# cannot repeat what the server already did.
+_NOT_SENT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+
 __all__ = ["HTTPClient", "RetryConfig", "DEFAULT_BASE_URL", "DEFAULT_TIMEOUT"]
 
 
@@ -49,6 +53,11 @@ class RetryConfig:
         exponential_base: Base for exponential backoff calculation.
         jitter: Whether to add random jitter to delays.
         retry_on_status: HTTP status codes that trigger a retry.
+        retry_methods: HTTP methods that are retried after a server error or a
+            connection error. POST and PATCH are left out because the server may
+            have already applied the change when the error happened, and a retry
+            would apply it again. Connection errors where the request never
+            reached the server are retried for every method.
         retry_on_rate_limit: Whether to auto-wait and retry on 429.
         max_rate_limit_wait: Maximum seconds to wait for rate limit (0 = no limit).
     """
@@ -60,6 +69,9 @@ class RetryConfig:
     jitter: bool = True
     retry_on_status: frozenset[int] = field(
         default_factory=lambda: frozenset({500, 502, 503, 504})
+    )
+    retry_methods: frozenset[str] = field(
+        default_factory=lambda: frozenset({"GET", "HEAD", "OPTIONS", "PUT", "DELETE"})
     )
     retry_on_rate_limit: bool = True
     max_rate_limit_wait: float = 120.0
@@ -333,9 +345,18 @@ class HTTPClient:
 
         return response
 
-    def _should_retry(self, response: httpx.Response) -> bool:
+    def _should_retry(self, response: httpx.Response, method: str) -> bool:
         """Determine if a response should trigger a retry."""
-        return response.status_code in self._retry.retry_on_status
+        return (
+            method.upper() in self._retry.retry_methods
+            and response.status_code in self._retry.retry_on_status
+        )
+
+    def _should_retry_error(self, error: httpx.RequestError, method: str) -> bool:
+        """Determine if a connection error should trigger a retry."""
+        return method.upper() in self._retry.retry_methods or isinstance(
+            error, _NOT_SENT_ERRORS
+        )
 
     def _handle_rate_limit(self, response: httpx.Response) -> float | None:
         """Handle rate limit response and return wait time if should retry.
@@ -382,7 +403,8 @@ class HTTPClient:
         """Make an HTTP request with automatic retry and token refresh.
 
         Implements:
-        - Exponential backoff with jitter for transient errors (5xx)
+        - Exponential backoff with jitter for transient errors (5xx), only for
+          methods in ``RetryConfig.retry_methods`` (not POST or PATCH by default)
         - Automatic wait and retry on rate limits (429)
         - Token refresh on authentication errors (401)
 
@@ -441,7 +463,7 @@ class HTTPClient:
                     continue
 
                 # Handle retryable server errors
-                if self._should_retry(response) and attempt < max_attempts - 1:
+                if self._should_retry(response, method) and attempt < max_attempts - 1:
                     delay = self._retry.calculate_delay(attempt)
                     logger.info(
                         "Server error %d, retrying in %.2fs (attempt %d/%d)",
@@ -469,7 +491,7 @@ class HTTPClient:
             except (httpx.ConnectError, httpx.TimeoutException, httpx.RequestError) as e:
                 last_exception = e
 
-                if attempt < max_attempts - 1:
+                if attempt < max_attempts - 1 and self._should_retry_error(e, method):
                     delay = self._retry.calculate_delay(attempt)
                     logger.info(
                         "Connection error: %s, retrying in %.2fs (attempt %d/%d)",

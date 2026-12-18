@@ -295,6 +295,17 @@ The retry logic handles:
 - Rate limits (429) by waiting for the `Retry-After` duration
 - Connection errors and timeouts
 
+Server errors and connection errors are only retried for `GET`, `HEAD`, `OPTIONS`,
+`PUT` and `DELETE`. A `POST` or `PATCH` that times out or gets a 5xx may already have
+been applied, so retrying it could create a second order or capture a payment twice.
+A connection error where the request never reached the server is retried for every
+method, and so is a 429. To retry other methods too, for example when you send an
+idempotency key, set `retry_methods`:
+
+```python
+retry=RetryConfig(retry_methods=frozenset({"GET", "HEAD", "OPTIONS", "PUT", "DELETE", "POST"}))
+```
+
 ## License
 
 MIT

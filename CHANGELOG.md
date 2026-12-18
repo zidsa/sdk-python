@@ -2,6 +2,14 @@
 
 All notable changes to `zid-client` will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- Server errors and connection errors are no longer retried for `POST` and `PATCH`,
+  because the request may already have been applied. Set `RetryConfig.retry_methods`
+  to retry them. A 429 and a connection error where the request never reached the
+  server are still retried for every method
+
 ## [0.1.0] - 2026-03-03
 
 ### Added
